@@ -59,6 +59,11 @@
     box-shadow: 0 0 12px hsla(140, 60%, 60%, 0.3);
   }
 
+  /* keyboard pass (v0.5): focus is a first-class hand */
+  .artifact:focus-visible, .chip:focus-visible, button:focus-visible {
+    outline: 1px solid var(--phosphor); outline-offset: 2px;
+  }
+
   /* wrong placement: the room drops a frame */
   @keyframes skip {
     0%   { filter: brightness(1); }
@@ -153,17 +158,17 @@
 
   <div id="room">
     <h1>SKIPPED FRAME</h1>
-    <p class="sub">put the gap in order · the room brightens as the timeline coheres · a card knows the cards it mentions — hover, or open it and read</p>
+    <p class="sub">put the gap in order · the room brightens as the timeline coheres · a card knows the cards it mentions — hover, tab, or open it and read</p>
     <div class="shelf" id="shelf"></div>
     <div id="timeline"></div>
     <div id="meter-wrap">
-      <span id="meter-label">COHERENCE 0/8</span>
-      <div id="meter"><div id="meter-fill"></div></div>
+      <span id="meter-label" aria-live="polite">COHERENCE 0/8</span>
+      <div id="meter" aria-hidden="true"><div id="meter-fill"></div></div>
     </div>
   </div>
 
   <div id="overlay">
-    <div id="panel">
+    <div id="panel" tabindex="-1">
       <span class="tag" id="p-tag"></span>
       <h2 id="p-title"></h2>
       <div class="stamp" id="p-stamp">timestamp: 2026-▒▒-▒▒</div>
@@ -240,6 +245,11 @@ const REFS = {
 const placements = {};   // artifact id -> slot name
 let currentId = null;
 let ended = false;
+let lastFocus = null;    // where the hand was before the panel opened
+
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && $("overlay").style.display === "flex") closePanel();
+});
 
 const $ = (id) => document.getElementById(id);
 
@@ -278,6 +288,7 @@ function render() {
       div.style.cssText = "grid-column:1/-1;text-align:center";
       div.innerHTML = `<span class="tag">FINAL ARTIFACT</span>a note you don't remember writing`;
       div.onclick = epilogue;
+      keyable(div);
       shelf.appendChild(div);
     } else {
       shelf.innerHTML = `<div class="artifact anchor" style="grid-column:1/-1;text-align:center">the shelf is empty — every artifact has been placed</div>`;
@@ -331,10 +342,22 @@ function chipEl(a, isAnchor = false) {
   return c;
 }
 
+function keyable(el) {
+  // keyboard pass (v0.5): every card answers to Enter/Space like a button
+  el.tabIndex = 0;
+  el.setAttribute("role", "button");
+  el.onkeydown = (e) => {
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); el.onclick(); }
+  };
+}
+
 function attachHover(el, a) {
   el.dataset.id = a.id;
+  keyable(el);
   el.onmouseenter = () => setLinked(REFS[a.id] || [], true);
   el.onmouseleave = () => setLinked(REFS[a.id] || [], false);
+  el.onfocus = () => setLinked(REFS[a.id] || [], true);
+  el.onblur = () => setLinked(REFS[a.id] || [], false);
 }
 
 function setLinked(ids, on) {
@@ -384,7 +407,9 @@ function openPanel(id) {
     e.onclick = () => place(ECHO);
     btns.appendChild(e);
   }
+  lastFocus = document.activeElement;
   $("overlay").style.display = "flex";
+  $("panel").focus();
 }
 
 function place(slot) {
@@ -398,6 +423,8 @@ function place(slot) {
 function closePanel() {
   $("overlay").style.display = "none";
   currentId = null;
+  if (lastFocus && document.contains(lastFocus)) lastFocus.focus();
+  lastFocus = null;
 }
 
 let epSeen = false; // first reveal is staged; reopens are instant
@@ -423,7 +450,9 @@ function epilogue() {
   }
   $("closing").textContent = "";
   $("sig").textContent = "";
+  if (!lastFocus) lastFocus = document.activeElement;
   $("overlay").style.display = "flex";
+  $("panel").focus();
 
   // pacing: the note surfaces, then the question, then — last — the answers
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
