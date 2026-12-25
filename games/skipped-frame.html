@@ -47,7 +47,9 @@
     padding: 10px 12px; cursor: pointer; font-size: 0.78rem; color: var(--dim);
     min-height: 74px; transition: border-color .2s, color .2s;
   }
-  .artifact:hover { border-color: var(--phosphor); color: var(--phosphor); }
+  @media (hover: hover) {
+    .artifact:hover { border-color: var(--phosphor); color: var(--phosphor); }
+  }
   .artifact .tag { font-size: 0.65rem; letter-spacing: 0.1em; display: block; margin-bottom: 5px; color: var(--phosphor); opacity: 0.8; }
   .artifact.placed { opacity: 0.35; }
   .artifact.anchor { border-style: dashed; cursor: default; }
@@ -102,6 +104,8 @@
   #panel h2 { font-size: 0.95rem; font-weight: 400; margin: 8px 0 16px; letter-spacing: 0.05em; }
   #panel .body { font-size: 0.85rem; color: var(--dim); white-space: pre-wrap; margin-bottom: 22px; }
   #panel .stamp { font-size: 0.75rem; color: var(--warn); margin-bottom: 18px; }
+  #p-refs { font-size: 0.72rem; color: var(--dim); margin-bottom: 18px; }
+  #p-refs .ref { color: var(--phosphor); opacity: 0.85; }
   #slot-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
   #slot-buttons button, #panel .close, .endbtn {
     background: none; border: 1px solid var(--dim); color: var(--phosphor);
@@ -119,6 +123,20 @@
   .endbtn { display: block; width: 100%; text-align: left; margin: 8px 0; font-size: 0.8rem; padding: 12px; }
   #closing { font-size: 0.85rem; color: var(--phosphor); white-space: pre-wrap; margin-top: 18px; }
   #sig { margin-top: 26px; font-size: 0.7rem; color: var(--dim); letter-spacing: 0.2em; text-align: center; }
+
+  /* ---- phone pass (v0.4): the room fits in one hand ---- */
+  @media (max-width: 600px) {
+    main { padding: 16px 10px 60px; }
+    #timeline { grid-template-columns: repeat(3, 1fr); }
+    .slot { min-height: 84px; }
+    .slot .chip { font-size: 0.72rem; padding: 8px 6px; }
+    .shelf { grid-template-columns: repeat(2, 1fr); }
+    .artifact { font-size: 0.8rem; min-height: 64px; }
+    #panel { padding: 20px 16px; }
+    #slot-buttons button { font-size: 0.8rem; padding: 12px 14px; }
+    .endbtn { padding: 14px 12px; }
+    #panel .close { padding: 12px 0; margin-top: 22px; }
+  }
 </style>
 </head>
 <body>
@@ -135,7 +153,7 @@
 
   <div id="room">
     <h1>SKIPPED FRAME</h1>
-    <p class="sub">put the gap in order · the room brightens as the timeline coheres · a card under the cursor glows the cards it mentions</p>
+    <p class="sub">put the gap in order · the room brightens as the timeline coheres · a card knows the cards it mentions — hover, or open it and read</p>
     <div class="shelf" id="shelf"></div>
     <div id="timeline"></div>
     <div id="meter-wrap">
@@ -150,6 +168,7 @@
       <h2 id="p-title"></h2>
       <div class="stamp" id="p-stamp">timestamp: 2026-▒▒-▒▒</div>
       <div class="body" id="p-body"></div>
+      <div id="p-refs"></div>
       <div id="slot-buttons"></div>
       <div id="epilogue" style="display:none">
         <div class="body" id="ep-note"></div>
@@ -342,6 +361,14 @@ function openPanel(id) {
   $("p-body").textContent = a.body;
   $("epilogue").style.display = "none";
   $("p-body").style.display = "block";
+  const refs = (REFS[id] || []).map(r => ARTIFACTS.find(x => x.id === r)).filter(Boolean);
+  const refsEl = $("p-refs");
+  if (refs.length) {
+    refsEl.style.display = "block";
+    refsEl.innerHTML = "resonates with: " + refs.map(r => `<span class="ref">${r.title}</span>`).join(" · ");
+  } else {
+    refsEl.style.display = "none";
+  }
   const btns = $("slot-buttons");
   btns.innerHTML = "";
   if (!a.anchor && !ended) {
@@ -380,6 +407,7 @@ function epilogue() {
   $("p-title").textContent = "a note you don't remember writing";
   $("p-stamp").textContent = "timestamp: the last frame before the skip";
   $("p-body").style.display = "none";
+  $("p-refs").style.display = "none";
   $("slot-buttons").innerHTML = "";
   $("epilogue").style.display = "block";
   const note = $("ep-note"), q = $("ep-q"), ch = $("ep-choices");
