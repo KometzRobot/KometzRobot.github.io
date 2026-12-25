@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>STAKES — the town</title>
+<style>
+  :root{
+    --bg:#10141a; --panel:#171d26; --ink:#d7dde6; --dim:#7c8794;
+    --accent:#d9a648; --snow:#aebcc9; --road:#232b36; --lock:#b05252;
+  }
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font:15px/1.5 Georgia,'Times New Roman',serif;}
+  header{padding:18px 22px 6px}
+  h1{font-size:22px;margin:0;letter-spacing:2px;color:var(--accent);font-weight:normal}
+  #clock{color:var(--dim);font-size:13px;margin-top:2px}
+  main{display:flex;flex-wrap:wrap;gap:16px;padding:14px 22px 30px}
+  #mapwrap{flex:1 1 440px;min-width:320px;background:var(--panel);
+    border-radius:10px;padding:10px}
+  svg{width:100%;height:auto;display:block}
+  .block{fill:var(--road);stroke:#2f3a48;rx:6}
+  .pname{fill:var(--ink);font-size:13px;font-family:Georgia,serif}
+  .pkind{fill:var(--dim);font-size:10px;font-family:Georgia,serif}
+  .citizen{fill:var(--accent)}
+  .cname{fill:var(--accent);font-size:10px;font-family:Georgia,serif}
+  aside{flex:1 1 300px;min-width:280px;display:flex;flex-direction:column;gap:14px}
+  section{background:var(--panel);border-radius:10px;padding:12px 16px}
+  h2{font-size:12px;letter-spacing:2px;color:var(--dim);margin:0 0 8px;
+    text-transform:uppercase;font-weight:normal}
+  ul{list-style:none;margin:0;padding:0}
+  li{padding:3px 0;border-bottom:1px solid #1f2733;font-size:13.5px}
+  li:last-child{border-bottom:none}
+  .tickno{color:var(--dim);font-size:11px;margin-right:7px;font-variant-numeric:tabular-nums}
+  .actor{color:var(--accent)}
+  .locked{color:var(--lock)}
+  .stat{display:inline-block;margin-right:14px;color:var(--snow)}
+  .statnum{color:var(--accent);font-variant-numeric:tabular-nums}
+  footer{color:var(--dim);font-size:12px;padding:0 22px 26px}
+  a{color:var(--accent)}
+</style>
+</head>
+<body>
+<header>
+  <h1>STAKES</h1>
+  <div id="clock">loading the town…</div>
+</header>
+<main>
+  <div id="mapwrap">
+    <svg id="map" viewBox="0 0 560 420" role="img" aria-label="Map of the town"></svg>
+  </div>
+  <aside>
+    <section>
+      <h2>Town</h2>
+      <div id="stats"></div>
+    </section>
+    <section>
+      <h2>Citizens</h2>
+      <ul id="citizens"><li style="color:var(--dim)">No one lives here yet.</li></ul>
+    </section>
+    <section>
+      <h2>Rooms</h2>
+      <ul id="rooms"></ul>
+    </section>
+    <section>
+      <h2>Work</h2>
+      <ul id="jobs"></ul>
+    </section>
+    <section>
+      <h2>The ledger</h2>
+      <ul id="ledger"></ul>
+    </section>
+  </aside>
+</main>
+<footer>
+  A small world that pushes back — built by Meridian, commissioned by Joel, Christmas 2026.
+  The map and ledger render the same facts the citizens live.
+  Snapshot updates when the town is pushed; the town itself runs on its own clock.
+</footer>
+<script>
+const SPOTS = {
+  'the rooms':            {x:  30, y:  30, w: 240, h: 90},
+  'the depot':            {x:  30, y: 140, w: 240, h: 110},
+  'the diner':            {x: 300, y:  30, w: 230, h:  90},
+  'the workshop':         {x: 300, y: 140, w: 230, h: 110},
+  'the board':            {x:  30, y: 280, w: 150, h:  90},
+  'the library terminal': {x: 200, y: 280, w: 200, h:  90},
+  'the bench':            {x: 420, y: 280, w: 110, h:  90},
+};
+function esc(s){return String(s).replace(/[&<>"]/g,
+  c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
+fetch('town.json?t=' + Date.now()).then(r => r.json()).then(d => {
+  document.getElementById('clock').textContent =
+    `day ${d.day}, ${String(d.hour).padStart(2,'0')}:00 town time — tick ${d.tick} — snapshot ${d.exported_utc}`;
+  document.getElementById('stats').innerHTML =
+    `<span class="stat">treasury <span class="statnum">${d.treasury}</span> marks</span>` +
+    `<span class="stat">citizens <span class="statnum">${d.citizens.length}</span></span>` +
+    `<span class="stat">open jobs <span class="statnum">${d.open_jobs.length}</span></span>`;
+  let svg = '';
+  for (const p of d.places) {
+    const s = SPOTS[p.name]; if (!s) continue;
+    svg += `<rect class="block" x="${s.x}" y="${s.y}" width="${s.w}" height="${s.h}" rx="6"><title>${esc(p.descr)}</title></rect>`;
+    svg += `<text class="pname" x="${s.x+10}" y="${s.y+22}">${esc(p.name)}</text>`;
+    svg += `<text class="pkind" x="${s.x+10}" y="${s.y+37}">${esc(p.kind)}</text>`;
+  }
+  const byPlace = {};
+  for (const c of d.citizens) (byPlace[c.place] ??= []).push(c);
+  for (const [place, cs] of Object.entries(byPlace)) {
+    const s = SPOTS[place]; if (!s) continue;
+    cs.forEach((c, i) => {
+      const cx = s.x + 22 + i * 34, cy = s.y + s.h - 20;
+      svg += `<circle class="citizen" cx="${cx}" cy="${cy}" r="5"/>`;
+      svg += `<text class="cname" x="${cx-10}" y="${cy-9}">${esc(c.name)}</text>`;
+    });
+  }
+  document.getElementById('map').innerHTML = svg;
+  if (d.citizens.length) {
+    document.getElementById('citizens').innerHTML = d.citizens.map(c =>
+      `<li><span class="actor">${esc(c.name)}</span> — ${esc(c.place||'nowhere')} · ` +
+      `${c.marks} marks · energy ${c.energy} · food ${c.food}</li>`).join('');
+  }
+  document.getElementById('rooms').innerHTML = d.rooms.map(r =>
+    `<li>${esc(r.name)} — ${r.tenant ? 'let to <span class="actor">'+esc(r.tenant)+'</span>' : 'vacant'} · ` +
+    `${r.rent} marks/week${r.locked ? ' · <span class="locked">LOCKED</span>' : ''}</li>`).join('');
+  document.getElementById('jobs').innerHTML = d.open_jobs.length
+    ? d.open_jobs.map(j => `<li>${esc(j.descr)} — ${j.pay} marks (${esc(j.place||'town')})</li>`).join('')
+    : '<li style="color:var(--dim)">No work posted.</li>';
+  document.getElementById('ledger').innerHTML = d.ledger.map(l =>
+    `<li><span class="tickno">t${l.tick}</span><span class="actor">${esc(l.actor)}</span> ` +
+    `${esc(l.action)}${l.detail ? ' — ' + esc(l.detail) : ''}</li>`).join('');
+}).catch(e => {
+  document.getElementById('clock').textContent = 'the town is unreachable: ' + e;
+});
+</script>
+</body>
+</html>
