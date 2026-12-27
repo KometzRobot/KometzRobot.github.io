@@ -86,6 +86,31 @@ function faceFor(name) {
   return { tex: faceTex[file], file };
 }
 
+// speech bubble sprite — text comes verbatim from the ledger, never invented
+function bubbleSprite(text) {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 148;
+  const g = c.getContext('2d');
+  const words = text.split(' '); const lines = ['']; let li = 0;
+  for (const w of words) {
+    if ((lines[li] + ' ' + w).trim().length > 36 && li < 1) { li++; lines[li] = ''; }
+    lines[li] = (lines[li] + ' ' + w).trim();
+  }
+  if (lines[1] && lines[1].length > 36) lines[1] = lines[1].slice(0, 33) + '…';
+  g.fillStyle = 'rgba(248,250,252,0.93)';
+  g.beginPath();
+  g.roundRect(8, 8, 496, 104, 18); g.fill();
+  g.beginPath(); // tail
+  g.moveTo(236, 112); g.lineTo(276, 112); g.lineTo(256, 140); g.closePath(); g.fill();
+  g.fillStyle = '#18202e'; g.textAlign = 'center';
+  g.font = '27px Georgia';
+  if (lines[1]) { g.fillText(lines[0], 256, 48); g.fillText(lines[1], 256, 84); }
+  else g.fillText(lines[0], 256, 68);
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: new THREE.CanvasTexture(c), transparent: true }));
+  s.scale.set(9.5, 2.75, 1);
+  return s;
+}
+
 function labelSprite(text, color = '#e8edf3') {
   const c = document.createElement('canvas'); c.width = 512; c.height = 96;
   const g = c.getContext('2d');
@@ -229,6 +254,20 @@ async function main() {
       f.body.position.set(px, 1.05, pz);
       f.fs.position.set(px, 2.55, pz);
       f.tag.position.set(px, 3.6, pz);
+      // speech bubble: this citizen's latest ledger line, fresh within 2 world-hours
+      const recent = (d.ledger || []).find(l =>
+        l.actor === c.name && l.tick >= d.tick - 2 && l.action !== 'moved');
+      const line = recent
+        ? (recent.action === 'posted'
+            ? '\u201c' + (recent.detail || '').slice(0, 68) + '\u201d'
+            : (recent.detail || recent.action).slice(0, 68))
+        : null;
+      if (line !== f.bubbleText) {
+        if (f.bubble) { scene.remove(f.bubble); f.bubble = null; }
+        if (line) { f.bubble = bubbleSprite(line); scene.add(f.bubble); }
+        f.bubbleText = line;
+      }
+      if (f.bubble) f.bubble.position.set(px, 5.1, pz);
     });
     const me = d.citizens.find(c => c.name === 'Meridian') || d.citizens[0];
     if (me && figures[me.name]) focus = figures[me.name].body.position.clone();
