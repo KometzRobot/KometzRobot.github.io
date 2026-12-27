@@ -32,6 +32,16 @@
   a{color:var(--accent)}
   #blueprint{position:absolute;top:44px;left:16px;z-index:6;font-size:11px}
   #blueprint a{color:var(--dim);text-decoration:none;letter-spacing:1px}
+  #inspect{position:absolute;right:16px;bottom:52px;z-index:7;width:250px;display:none;
+    background:rgba(10,14,20,.9);border-right:3px solid var(--accent);
+    padding:10px 14px;border-radius:8px 0 0 8px}
+  #inspect h3{margin:0 0 4px;font-size:15px;color:var(--accent);font-weight:normal}
+  #inspect .row{font-size:12px;color:var(--ink);margin:3px 0}
+  #inspect .dim{color:var(--dim);font-size:11px}
+  #inspect img{image-rendering:pixelated;width:48px;height:48px;float:right;margin-left:8px}
+  #inspect .x{position:absolute;top:6px;right:10px;cursor:pointer;color:var(--dim)}
+  #hint{position:absolute;right:16px;bottom:30px;z-index:5;font-size:10.5px;
+    color:var(--dim);letter-spacing:1px;pointer-events:none}
 </style>
 </head>
 <body>
@@ -41,6 +51,8 @@
 <div id="blueprint"><a href="town-map.html">blueprint view →</a></div>
 <div class="chrome" id="lower"><div class="n" id="citname">—</div>
   <div class="s" id="citstats"></div><div class="w" id="citwhere"></div></div>
+<div id="inspect"><span class="x" id="inspectx">✕</span><div id="inspectbody"></div></div>
+<div id="hint">click a citizen or a building</div>
 <div class="chrome" id="captions">…</div>
 <div id="fallback"><div>
   <p>This set needs WebGL. The <a href="town-map.html">blueprint view</a> always works.</p>
@@ -57,6 +69,22 @@ const SPOTS = {
   'the library terminal': {x:  -2, z:  14, w:  7, d: 5, h: 4, c: 0x4a4458},
   'the bench':            {x:  10, z:  14, w:  3, d: 1.2, h: 1, c: 0x5a5148},
 };
+
+// pixel faces: every citizen gets a cinder-creature, deterministic by name
+const FACES = 56;
+const texLoader = new THREE.TextureLoader();
+const faceTex = {};
+function faceFor(name) {
+  let h = 0;
+  for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  const file = `sprites/creature_${String((h % FACES) + 1).padStart(2, '0')}.png`;
+  if (!faceTex[file]) {
+    const t = texLoader.load(file);
+    t.magFilter = THREE.NearestFilter;
+    faceTex[file] = t;
+  }
+  return { tex: faceTex[file], file };
+}
 
 function labelSprite(text, color = '#e8edf3') {
   const c = document.createElement('canvas'); c.width = 512; c.height = 96;
@@ -82,7 +110,9 @@ async function main() {
   const d = await getTown();
 
   const capEl = document.getElementById('captions');
+  let lastData = null;
   function updateHUD(d) {
+    lastData = d;
     document.getElementById('episode').textContent =
       `EPISODE ${d.day} — ${String(d.hour).padStart(2, '0')}:00 town time`;
     const me = d.citizens.find(c => c.name === 'Meridian') || d.citizens[0];
@@ -138,6 +168,7 @@ async function main() {
       new THREE.BoxGeometry(s.w, s.h, s.d),
       new THREE.MeshLambertMaterial({ color: s.c }));
     b.position.set(s.x + s.w / 2, s.h / 2, s.z + s.d / 2);
+    b.userData = { kind: 'place', name };
     scene.add(b);
     // simple roof
     if (s.h > 2) {
@@ -184,13 +215,20 @@ async function main() {
         const body = new THREE.Mesh(
           new THREE.CapsuleGeometry(0.45, 1.1, 4, 10),
           new THREE.MeshLambertMaterial({ color: col }));
+        const face = faceFor(c.name);
+        const fs = new THREE.Sprite(
+          new THREE.SpriteMaterial({ map: face.tex, transparent: true }));
+        fs.scale.set(1.9, 1.9, 1);
         const tag = labelSprite(c.name, '#d9a648');
         tag.scale.set(7, 1.35, 1);
-        scene.add(body); scene.add(tag);
-        f = figures[c.name] = { body, tag };
+        body.userData = { kind: 'citizen', name: c.name };
+        fs.userData = { kind: 'citizen', name: c.name };
+        scene.add(body); scene.add(fs); scene.add(tag);
+        f = figures[c.name] = { body, tag, fs, faceFile: face.file };
       }
       f.body.position.set(px, 1.05, pz);
-      f.tag.position.set(px, 3.1, pz);
+      f.fs.position.set(px, 2.55, pz);
+      f.tag.position.set(px, 3.6, pz);
     });
     const me = d.citizens.find(c => c.name === 'Meridian') || d.citizens[0];
     if (me && figures[me.name]) focus = figures[me.name].body.position.clone();
@@ -212,6 +250,48 @@ async function main() {
 
   const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.1, 300);
   let theta = 0.6;
+
+  // click a citizen or a building — the inspector panel
+  const ray = new THREE.Raycaster(), ptr = new THREE.Vector2();
+  const panel = document.getElementById('inspect');
+  const pbody = document.getElementById('inspectbody');
+  document.getElementById('inspectx').onclick = () => panel.style.display = 'none';
+  renderer.domElement.addEventListener('pointerdown', (ev) => {
+    ptr.x = (ev.clientX / innerWidth) * 2 - 1;
+    ptr.y = -(ev.clientY / innerHeight) * 2 + 1;
+    ray.setFromCamera(ptr, camera);
+    const hit = ray.intersectObjects(scene.children, false)
+      .find(h => h.object.userData && h.object.userData.kind);
+    if (!hit || !lastData) return;
+    const u = hit.object.userData;
+    const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+    let html = '';
+    if (u.kind === 'citizen') {
+      const c = lastData.citizens.find(x => x.name === u.name) || {};
+      const ff = figures[u.name] ? figures[u.name].faceFile : '';
+      html = `${ff ? `<img src="${ff}" alt="">` : ''}<h3>${esc(u.name)}</h3>
+        <div class="row">${c.marks ?? '?'} marks</div>
+        <div class="row">energy ${c.energy ?? '?'} · food ${c.food ?? '?'}</div>
+        <div class="dim">at ${esc(c.place || 'somewhere in town')}</div>`;
+    } else {
+      const rows = [];
+      if (u.name === 'the board')
+        for (const n of (lastData.notices || []).slice(0, 4))
+          rows.push(`<div class="row">“${esc(n.text.slice(0, 95))}${n.text.length > 95 ? '…' : ''}”
+            <span class="dim">— ${esc(n.author)}</span></div>`);
+      if (u.name === 'the depot')
+        for (const g of (lastData.goods || []))
+          rows.push(`<div class="row">on the shelf: ${esc(g.name)}${g.owner ? ' — held by ' + esc(g.owner) : ''}</div>`);
+      if (u.name === 'the diner')
+        rows.push(`<div class="row">fridge: ${esc((lastData.flags || {}).diner_fridge || 'working')}</div>`);
+      if (u.name === 'the rooms')
+        for (const r of (lastData.rooms || []))
+          rows.push(`<div class="row">${esc(r.name)}: ${r.tenant ? esc(r.tenant) : 'empty'}${r.locked ? ' (locked)' : ''}</div>`);
+      html = `<h3>${esc(u.name)}</h3>${rows.join('') || '<div class="dim">nothing to report</div>'}`;
+    }
+    pbody.innerHTML = html;
+    panel.style.display = 'block';
+  });
   addEventListener('resize', () => {
     camera.aspect = innerWidth / innerHeight;
     camera.updateProjectionMatrix();
