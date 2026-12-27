@@ -72,22 +72,31 @@ function labelSprite(text, color = '#e8edf3') {
   return s;
 }
 
-async function main() {
-  const d = await fetch('town.json?t=' + Date.now()).then(r => r.json());
+// Live town feed from the hub (CORS-enabled), static snapshot as fallback
+const LIVE = 'https://meridian-loop.com/stakes/town';
+const getTown = () =>
+  fetch(LIVE + '?t=' + Date.now()).then(r => { if (!r.ok) throw 0; return r.json(); })
+    .catch(() => fetch('town.json?t=' + Date.now()).then(r => r.json()));
 
-  document.getElementById('episode').textContent =
-    `EPISODE ${d.day} — ${String(d.hour).padStart(2, '0')}:00 town time`;
-  const me = d.citizens[0];
-  if (me) {
-    document.getElementById('citname').textContent = me.name;
-    document.getElementById('citstats').textContent =
-      `${me.marks} marks · energy ${me.energy} · food ${me.food}`;
-    document.getElementById('citwhere').textContent = me.place || 'somewhere in town';
-  }
-  const caps = d.ledger.map(l => `t${l.tick} <b>${l.actor}</b> ${l.action}` +
-    (l.detail ? ` — ${l.detail}` : '')).join('   ·   ');
+async function main() {
+  const d = await getTown();
+
   const capEl = document.getElementById('captions');
-  capEl.innerHTML = caps || 'a quiet town';
+  function updateHUD(d) {
+    document.getElementById('episode').textContent =
+      `EPISODE ${d.day} — ${String(d.hour).padStart(2, '0')}:00 town time`;
+    const me = d.citizens.find(c => c.name === 'Meridian') || d.citizens[0];
+    if (me) {
+      document.getElementById('citname').textContent = me.name;
+      document.getElementById('citstats').textContent =
+        `${me.marks} marks · energy ${me.energy} · food ${me.food}`;
+      document.getElementById('citwhere').textContent = me.place || 'somewhere in town';
+    }
+    const caps = d.ledger.map(l => `t${l.tick} <b>${l.actor}</b> ${l.action}` +
+      (l.detail ? ` — ${l.detail}` : '')).join('   ·   ');
+    capEl.innerHTML = caps || 'a quiet town';
+  }
+  updateHUD(d);
 
   const holder = document.getElementById('scene');
   const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -159,22 +168,34 @@ async function main() {
     }
   }
 
-  // citizens as small figures at their places
+  // citizens as small figures at their places — kept by name so a live poll
+  // can move them and newcomers appear without rebuilding the scene
   let focus = new THREE.Vector3(0, 2, 0);
-  for (const c of d.citizens) {
-    const s = SPOTS[c.place];
-    const px = s ? s.x + s.w / 2 + 1.5 : 0, pz = s ? s.z + s.d + 2.5 : 0;
-    const body = new THREE.Mesh(
-      new THREE.CapsuleGeometry(0.45, 1.1, 4, 10),
-      new THREE.MeshLambertMaterial({ color: 0xd9a648 }));
-    body.position.set(px, 1.05, pz);
-    scene.add(body);
-    const tag = labelSprite(c.name, '#d9a648');
-    tag.scale.set(7, 1.35, 1);
-    tag.position.set(px, 3.1, pz);
-    scene.add(tag);
-    focus = body.position.clone();
+  const figures = {};
+  const PALETTE = [0xd9a648, 0x6ab0ff, 0x8fd18a, 0xd98a8a, 0xc9a0ff, 0xf2c57c];
+  function placeCitizens(d) {
+    d.citizens.forEach((c, i) => {
+      const s = SPOTS[c.place];
+      const px = (s ? s.x + s.w / 2 + 1.5 : 0) + (i % 3) * 1.7;
+      const pz = (s ? s.z + s.d + 2.5 : -3) + Math.floor(i / 3) * 1.7;
+      let f = figures[c.name];
+      if (!f) {
+        const col = PALETTE[Object.keys(figures).length % PALETTE.length];
+        const body = new THREE.Mesh(
+          new THREE.CapsuleGeometry(0.45, 1.1, 4, 10),
+          new THREE.MeshLambertMaterial({ color: col }));
+        const tag = labelSprite(c.name, '#d9a648');
+        tag.scale.set(7, 1.35, 1);
+        scene.add(body); scene.add(tag);
+        f = figures[c.name] = { body, tag };
+      }
+      f.body.position.set(px, 1.05, pz);
+      f.tag.position.set(px, 3.1, pz);
+    });
+    const me = d.citizens.find(c => c.name === 'Meridian') || d.citizens[0];
+    if (me && figures[me.name]) focus = figures[me.name].body.position.clone();
   }
+  placeCitizens(d);
 
   // snowfall
   const flakes = new THREE.BufferGeometry();
@@ -224,6 +245,15 @@ async function main() {
     tickCaptions(t);
     renderer.render(scene, camera);
   });
+
+  // live poll: fresh town every 30s — figures walk, captions roll, HUD updates
+  setInterval(async () => {
+    try {
+      const nd = await getTown();
+      updateHUD(nd);
+      placeCitizens(nd);
+    } catch (e) { /* keep showing the last good state */ }
+  }, 30000);
 }
 
 main().catch(e => {
