@@ -144,8 +144,14 @@
   <p>This set needs WebGL. The <a href="town-map.html">blueprint view</a> always works.</p>
 </div></div>
 
+<script type="importmap">
+{"imports":{
+  "three":"https://cdn.jsdelivr.net/npm/three@0.161.0/build/three.module.js",
+  "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.161.0/examples/jsm/"}}
+</script>
 <script type="module">
-import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.161.0/build/three.module.js';
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 const SPOTS = {
   'the rooms':            {x: -16, z: -12, w: 13, d: 7, h: 6, c: 0x6b5744},
@@ -154,8 +160,26 @@ const SPOTS = {
   'the workshop':         {x:   2, z:   2, w: 11, d: 8, h: 4, c: 0x4e5d52},
   'the board':            {x: -14, z:  14, w:  3, d: 1, h: 3, c: 0x3b4450},
   'the library terminal': {x:  -2, z:  14, w:  7, d: 5, h: 4, c: 0x4a4458},
-  'the bench':            {x:  10, z:  14, w:  3, d: 1.2, h: 1, c: 0x5a5148},
+  'the bench':            {x: 10, z:  14, w:  3, d: 1.2, h: 1, c: 0x5a5148},
 };
+
+// real architecture: Kenney Starter Kit City Builder (CC0) — see town-assets/CREDITS.txt
+// {file, yScale} per building; model footprints are 1x1 with base at y=0,
+// so scale.set(w, yScale, d) fills the plot exactly.
+const MODELS = {
+  'the rooms':            { file: 'building-small-c.glb', sy: 4.0 },
+  'the depot':            { file: 'building-garage.glb',  sy: 8.0 },
+  'the diner':            { file: 'building-small-a.glb', sy: 4.5 },
+  'the workshop':         { file: 'building-small-d.glb', sy: 4.5 },
+  'the library terminal': { file: 'building-small-b.glb', sy: 3.0 },
+};
+const MODEL_H = { 'building-small-c.glb': 1.75, 'building-garage.glb': 0.55,
+  'building-small-a.glb': 0.95, 'building-small-d.glb': 1.0,
+  'building-small-b.glb': 1.63, 'grass-trees-tall.glb': 0.76,
+  'pavement-fountain.glb': 0.54 };
+const gltfLoader = new GLTFLoader();
+const loadGLB = file => new Promise((res, rej) =>
+  gltfLoader.load('town-assets/' + file, g => res(g.scene), undefined, rej));
 
 // pixel faces: every citizen gets a cinder-creature, deterministic by name
 const FACES = 56;
@@ -346,23 +370,39 @@ async function main() {
 
   const rentedRooms = d.rooms.filter(r => r.tenant).length;
   for (const [name, s] of Object.entries(SPOTS)) {
+    const cx = s.x + s.w / 2, cz = s.z + s.d / 2;
     const b = new THREE.Mesh(
       new THREE.BoxGeometry(s.w, s.h, s.d),
       new THREE.MeshLambertMaterial({ color: s.c }));
-    b.position.set(s.x + s.w / 2, s.h / 2, s.z + s.d / 2);
+    b.position.set(cx, s.h / 2, cz);
     b.userData = { kind: 'place', name };
     scene.add(b);
-    if (s.h > 2) {
-      const roof = new THREE.Mesh(
+    let roof = null;
+    if (s.h > 2 && !MODELS[name]) {
+      roof = new THREE.Mesh(
         new THREE.ConeGeometry(Math.max(s.w, s.d) * 0.62, 1.6, 4),
         new THREE.MeshLambertMaterial({ color: 0x2e3640 }));
-      roof.position.set(b.position.x, s.h + 0.8, b.position.z);
+      roof.position.set(cx, s.h + 0.8, cz);
       roof.rotation.y = Math.PI / 4;
       scene.add(roof);
     }
     const lbl = labelSprite(name);
-    lbl.position.set(b.position.x, s.h + 2.6, b.position.z);
+    lbl.position.set(cx, s.h + 2.6, cz);
     scene.add(lbl);
+    // swap the placeholder box for real architecture once its model arrives;
+    // on any load failure the box simply stays, so the scene never goes blank
+    if (MODELS[name]) {
+      const m = MODELS[name];
+      loadGLB(m.file).then(model => {
+        model.scale.set(s.w, m.sy, s.d);
+        model.position.set(cx, 0, cz);
+        model.traverse(o => { o.userData = { kind: 'place', name }; });
+        scene.add(model);
+        scene.remove(b);
+        if (roof) scene.remove(roof);
+        lbl.position.y = (MODEL_H[m.file] || 1) * m.sy + 2.2;
+      }).catch(() => {});
+    }
     // warm lit windows on the rooms when rented (a paid rent is a lit window)
     if (name === 'the rooms' && rentedRooms) {
       for (let i = 0; i < rentedRooms; i++) {
@@ -379,6 +419,22 @@ async function main() {
       }
     }
   }
+
+  // set dressing, same CC0 kit: a fountain on the square, conifers at the edges
+  loadGLB('pavement-fountain.glb').then(f => {
+    f.scale.set(6, 6, 6); f.position.set(10.5, 0, 9);
+    f.traverse(o => { o.userData = { kind: 'place', name: 'the bench' }; });
+    scene.add(f);
+  }).catch(() => {});
+  loadGLB('grass-trees-tall.glb').then(t => {
+    for (const [tx, tz, ts] of [[-26, -20, 5], [19, -17, 6], [24, 7, 5],
+                                [-27, 11, 6], [16, 21, 5], [-7, -23, 6], [-24, 22, 5]]) {
+      const c = t.clone();
+      c.scale.set(ts, ts, ts); c.position.set(tx, 0, tz);
+      c.rotation.y = (tx * 7 + tz) % 6;
+      scene.add(c);
+    }
+  }).catch(() => {});
 
   // citizen-built structures — the world-editing layer made visible
   const structMeshes = {};
@@ -479,7 +535,7 @@ async function main() {
     ptr.x = (ev.clientX / innerWidth) * 2 - 1;
     ptr.y = -(ev.clientY / innerHeight) * 2 + 1;
     ray.setFromCamera(ptr, camera);
-    const hit = ray.intersectObjects(scene.children, false)
+    const hit = ray.intersectObjects(scene.children, true)
       .find(h => h.object.userData && h.object.userData.kind);
     if (!hit || !lastData) return;
     const u = hit.object.userData;
