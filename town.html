@@ -263,29 +263,46 @@ const QUOTE_ACTS = new Set(['said', 'posted', 'dream-declared', 'fear-declared',
   'want-declared', 'inscribed', 'performed']);
 
 // speech bubble sprite — text comes verbatim from the ledger, never invented.
+// Wraps to five lines, cuts at a word boundary; the event feed keeps the whole speech.
 function bubbleSprite(text) {
-  const c = document.createElement('canvas'); c.width = 1024; c.height = 320;
+  const MAXW = 880, MAXLINES = 5, FONT = '42px Georgia', LH = 54;
+  const c = document.createElement('canvas');
   const g = c.getContext('2d');
-  g.font = '46px Georgia';
-  const words = text.split(' '); const lines = ['']; let li = 0;
+  g.font = FONT;
+  const words = [];
+  for (let w of String(text).split(/\s+/)) {
+    while (g.measureText(w).width > MAXW) { // an unbroken run (a URL, say) gets chopped
+      let i = w.length;
+      while (i > 1 && g.measureText(w.slice(0, i)).width > MAXW) i--;
+      words.push(w.slice(0, i)); w = w.slice(i);
+    }
+    words.push(w);
+  }
+  const lines = [''];
   for (const w of words) {
-    if (g.measureText(lines[li] + ' ' + w).width > 880 && li < 2) { li++; lines[li] = ''; }
-    lines[li] = (lines[li] + ' ' + w).trim();
+    const li = lines.length - 1;
+    const t = lines[li] ? lines[li] + ' ' + w : w;
+    if (lines[li] && g.measureText(t).width > MAXW) lines.push(w);
+    else lines[li] = t;
   }
-  if (li === 2 && g.measureText(lines[2]).width > 880) {
-    while (g.measureText(lines[2] + '…').width > 880) lines[2] = lines[2].slice(0, -1);
-    lines[2] += '…';
+  if (lines.length > MAXLINES) {
+    const lw = lines[MAXLINES - 1].split(' ');
+    lines.length = MAXLINES;
+    while (lw.length > 1 && g.measureText(lw.join(' ') + ' …').width > MAXW) lw.pop();
+    lines[MAXLINES - 1] = lw.join(' ') + ' …';
   }
+  const n = lines.length, bodyH = 64 + n * LH;
+  c.width = 1024; c.height = bodyH + 56;
+  g.font = FONT; // resizing the canvas resets context state
   g.fillStyle = 'rgba(248,250,252,0.95)';
-  g.beginPath(); g.roundRect(12, 12, 1000, 244, 28); g.fill();
+  g.beginPath(); g.roundRect(12, 8, 1000, bodyH - 8, 28); g.fill();
   g.beginPath(); // tail
-  g.moveTo(472, 256); g.lineTo(552, 256); g.lineTo(512, 312); g.closePath(); g.fill();
+  g.moveTo(472, bodyH - 2); g.lineTo(552, bodyH - 2); g.lineTo(512, bodyH + 52); g.closePath(); g.fill();
   g.fillStyle = '#18202e'; g.textAlign = 'center';
-  const n = lines.filter(Boolean).length;
-  lines.forEach((ln, i) => g.fillText(ln, 512, 134 - (n - 1) * 29 + i * 58));
+  lines.forEach((ln, i) => g.fillText(ln, 512, 74 + i * LH));
   const s = new THREE.Sprite(new THREE.SpriteMaterial({
     map: new THREE.CanvasTexture(c), transparent: true }));
-  s.scale.set(10.5, 3.3, 1);
+  s.scale.set(10.5, 10.5 * c.height / 1024, 1);
   return s;
 }
 
@@ -736,14 +753,17 @@ async function main() {
 
       // speech bubble: only the citizen's own words, verbatim from the ledger
       const recent = (d.ledger || []).find(l =>
-        l.actor === c.name && l.tick >= d.tick - 2 && QUOTE_ACTS.has(l.action));
+        l.actor === c.name && l.tick >= d.tick - 4 && QUOTE_ACTS.has(l.action));
       let txt = recent ? (recent.detail || '') : null;
       if (recent && recent.action === 'performed')
         txt = txt.replace(/^at [^:]+: /, ''); // the stage is scenery; the words are the act
       const line = txt != null ? '\u201c' + txt + '\u201d' : null;
       if (line !== f.bubbleText) {
         if (f.bubble) { f.group.remove(f.bubble); f.bubble = null; }
-        if (line) { f.bubble = bubbleSprite(line); f.bubble.position.y = 4.9;
+        if (line) { f.bubble = bubbleSprite(line);
+          // bottom of the bubble (tail tip) rides just above the status icons,
+          // however tall the wrapped speech made it
+          f.bubble.position.y = 4.1 + f.bubble.scale.y / 2;
           f.group.add(f.bubble); }
         f.bubbleText = line;
       }
