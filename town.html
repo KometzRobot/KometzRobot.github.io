@@ -992,11 +992,14 @@ async function main() {
       delay += 2600;
     }
     if (firstRun) { // a work or lookup finished just before the tab opened still shows
-      const m0 = (d.ledger || []).find(l => l.action === 'made' && l.tick >= d.tick - 2);
-      if (m0) {
-        const m = /\u201c(.+)\u201d/.exec(m0.detail || '');
-        const w = m && (d.works || []).find(x => x.title === m[1] && x.art);
-        if (w) openPaintWindow(w, m0.actor);
+      // newest made line WHOSE WORK IS A PAINTING — a fresh strokeless good
+      // (a jar, a shelf) must not eat the replay of a real canvas
+      for (const l of (d.ledger || [])) {
+        if (l.action !== 'made' || l.tick < d.tick - 2) continue;
+        const m = /\u201c(.+)\u201d/.exec(l.detail || '');
+        const w = m && (d.works || []).find(x => x.title === m[1] && x.art
+          && x.art.strokes && x.art.strokes.length);
+        if (w) { openPaintWindow(w, l.actor); break; }
       }
       const s0 = (d.ledger || []).find(l => l.action === 'studied' && l.tick >= d.tick - 2);
       if (s0) openCrtWindow(s0.actor, s0.detail || '');
