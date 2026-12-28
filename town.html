@@ -220,6 +220,7 @@ const faceFile = name =>
 // what each ledger verb LOOKS like: one-shot clip + effect. The scene acts
 // the ledger out — nothing invented, every effect is a logged act.
 const ACT_SHOW = {
+  'said':           { anim: 'Interact' },
   'ate':            { anim: 'Use_Item',             fx: 'steam' },
   'order-ate':      { anim: 'Use_Item',             fx: 'steam' },
   'worked':         { anim: 'PickUp',               fx: 'coins' },
@@ -248,7 +249,7 @@ const TOWN_SHOW = {
   'rent-due':    { place: 'the rooms', fx: 'alarm' },
 };
 // only genuine words get a bubble — deeds are acted out instead
-const QUOTE_ACTS = new Set(['posted', 'dream-declared', 'fear-declared',
+const QUOTE_ACTS = new Set(['said', 'posted', 'dream-declared', 'fear-declared',
   'want-declared', 'inscribed']);
 
 // speech bubble sprite — text comes verbatim from the ledger, never invented.
