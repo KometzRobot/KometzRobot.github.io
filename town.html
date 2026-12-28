@@ -153,6 +153,26 @@
   #pwpal i{display:inline-block;width:12px;height:12px;border-radius:3px;
     border:1px solid rgba(255,255,255,.12)}
   #pwpal i.on{outline:2px solid var(--accent)}
+
+  /* the library terminal: a CRT window shows what a citizen actually looked up */
+  #crtwin{position:fixed;left:232px;bottom:72px;width:430px;z-index:40;
+    display:none;background:#0a0c08;border:1px solid #3c4433;border-radius:10px;
+    overflow:hidden;box-shadow:0 18px 60px rgba(0,0,0,.6)}
+  #crtwin.open{display:block}
+  #crtwin .bar{display:flex;align-items:center;gap:8px;padding:7px 10px;
+    background:#141710;border-bottom:1px solid #3c4433;font-size:11px;
+    color:#8a9a6a;letter-spacing:1px}
+  #crtwho{margin-left:auto;color:#b7c98e}
+  #crtx{cursor:pointer;color:#8a9a6a;padding:0 4px}
+  #crtx:hover{color:#ddeab8}
+  #crtout{position:relative;height:190px;overflow-y:auto;padding:12px 14px;
+    margin:0;font:13px/1.55 'Courier New',monospace;color:#cfe3a0;
+    text-shadow:0 0 6px rgba(190,230,130,.45);white-space:pre-wrap;
+    word-break:break-word}
+  #crtwin .glass{position:absolute;inset:0;pointer-events:none;
+    background:repeating-linear-gradient(0deg,rgba(0,0,0,.22) 0 1px,transparent 1px 3px)}
+  #crtwin .foot{padding:5px 10px;border-top:1px solid #3c4433;font-size:10.5px;
+    color:#73815a;letter-spacing:1px}
 </style>
 </head>
 <body>
@@ -186,6 +206,13 @@
     <span id="pwreplay" title="replay">⟳</span><span id="pwx" title="close">✕</span></div>
   <canvas id="pwcanvas"></canvas>
   <div class="foot"><span id="pwby"></span><span id="pwpal"></span></div>
+</div>
+
+<div id="crtwin">
+  <div class="bar"><span>PUBLIC TERMINAL</span><span id="crtwho"></span>
+    <span id="crtx" title="close">✕</span></div>
+  <div style="position:relative"><pre id="crtout"></pre><div class="glass"></div></div>
+  <div class="foot">the library terminal · 2 marks a question · the line is honest</div>
 </div>
 
 <div id="fallback"><div>
@@ -872,6 +899,42 @@ async function main() {
     pwAnim = requestAnimationFrame(step);
   }
 
+  // ---- the terminal window: what a citizen looked up, typed back out ----
+  // The query AND the answer come verbatim from the ledger (act.py asked
+  // Wikipedia for real when the citizen paid); nothing on screen is invented.
+  const crtwin = document.getElementById('crtwin');
+  let crtTimer = null, crtCloseTimer = null;
+  function closeCrtWindow() {
+    if (crtTimer) clearInterval(crtTimer); crtTimer = null;
+    if (crtCloseTimer) clearTimeout(crtCloseTimer); crtCloseTimer = null;
+    crtwin.classList.remove('open');
+  }
+  document.getElementById('crtx').onclick = closeCrtWindow;
+
+  function openCrtWindow(actor, detail) {
+    const sep = (detail || '').indexOf(' \u2014 ');
+    const topic = sep > 0 ? detail.slice(0, sep) : (detail || '');
+    const result = sep > 0 ? detail.slice(sep + 3)
+      : 'NO CARRIER — the line was down tonight. The 2 marks are spent.';
+    document.getElementById('crtwho').textContent = actor;
+    const out = document.getElementById('crtout');
+    out.textContent = '';
+    crtwin.classList.add('open');
+    if (crtTimer) clearInterval(crtTimer);
+    if (crtCloseTimer) clearTimeout(crtCloseTimer);
+    const full = '> ' + topic + '\n\n' + result + '\n\n\u2588';
+    let i = 0;
+    crtTimer = setInterval(() => {
+      i += 2; // two chars a beat: fast enough to read as typing, slow enough to watch
+      out.textContent = full.slice(0, i);
+      out.scrollTop = out.scrollHeight;
+      if (i >= full.length) {
+        clearInterval(crtTimer); crtTimer = null;
+        crtCloseTimer = setTimeout(closeCrtWindow, 16000);
+      }
+    }, 24);
+  }
+
   // ---- fresh ledger lines become performances ----
   const seenLines = new Set();
   const lineKey = l => `${l.tick}|${l.actor}|${l.action}|${l.detail}`;
@@ -903,6 +966,8 @@ async function main() {
         const w = m && (d.works || []).find(x => x.title === m[1] && x.art);
         if (w) setTimeout(() => openPaintWindow(w, l.actor), delay);
       }
+      if (l.action === 'studied') // the CRT shows the real lookup
+        setTimeout(() => openCrtWindow(l.actor, l.detail || ''), delay);
       setTimeout(() => {
         if (f && show) {
           const pos = f.group.position;
@@ -926,13 +991,15 @@ async function main() {
         prio: l.actor === 'fate' ? 3 : 2, line: l });
       delay += 2600;
     }
-    if (firstRun) { // a work finished just before the tab opened still shows
+    if (firstRun) { // a work or lookup finished just before the tab opened still shows
       const m0 = (d.ledger || []).find(l => l.action === 'made' && l.tick >= d.tick - 2);
       if (m0) {
         const m = /\u201c(.+)\u201d/.exec(m0.detail || '');
         const w = m && (d.works || []).find(x => x.title === m[1] && x.art);
         if (w) openPaintWindow(w, m0.actor);
       }
+      const s0 = (d.ledger || []).find(l => l.action === 'studied' && l.tick >= d.tick - 2);
+      if (s0) openCrtWindow(s0.actor, s0.detail || '');
     }
   }
 
